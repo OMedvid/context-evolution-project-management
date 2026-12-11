@@ -1,0 +1,43 @@
+{
+  "name": "Керована база — перевірка нових seeds",
+  "mode": "verification",
+  "seed_start": 2000,
+  "seed_end": 2099,
+  "version": "controlled-comparison-v1",
+  "generator_version": "aggregate-experiment-v1",
+  "parameters": {
+    "alpha": 0.2,
+    "delta": 0.15,
+    "k": 2,
+    "n_min": 5
+  },
+  "method_versions": {
+    "static": "weighted-static-v1",
+    "ewma": "application-ewma-v1-no-context",
+    "context_ewma": "application-ewma-v1",
+    "controlled_fixed": "controlled_context_ewma_v2",
+    "controlled_accept": "controlled_context_ewma_v2+synthetic-unconditional-acceptance"
+  },
+  "scenarios": [
+    "S1",
+    "S2",
+    "S3",
+    "S4",
+    "S5",
+    "S6",
+    "S7"
+  ],
+  "calibration_periods": 5,
+  "figure_seed": 2000,
+  "source_run": null,
+  "source_results_sha256": null,
+  "code_sha256": {
+    "experiments/controlled_run.py": "ee00f230247873a9550694e794e818f1814875592b3f71fe75e6f4c50e0ed830",
+    "experiments/controlled_adapter.py": "c8c2ec87f9c375967ffe275650da6ae6359f72fac6374d8da57a5c5776d6acee",
+    "experiments/engine.py": "a0760b69454d4324a5a359a6160a46d551151602c331e99d2cfe8f376b7fee3d",
+    "backend/app/controlled_core.py": "632cae21d63a8d1dab929b4e5c362f1cbd348fa424d3adb2c255495dc299ef06",
+    "backend/app/analytics_core.py": "537469262b405d076d007ebe8343543079bef0054f8ae56fc9da4ce499c290f3"
+  },
+  "python": "3.12.8",
+  "policy": "first candidate after each context change; effective next eligible period; no hidden labels"
+}

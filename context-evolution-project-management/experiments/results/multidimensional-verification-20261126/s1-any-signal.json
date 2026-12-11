@@ -1,0 +1,27 @@
+{
+  "A": {
+    "runs_with_signal": 24,
+    "runs": 100,
+    "fraction": 0.24
+  },
+  "B": {
+    "runs_with_signal": 2,
+    "runs": 100,
+    "fraction": 0.02
+  },
+  "C": {
+    "runs_with_signal": 2,
+    "runs": 100,
+    "fraction": 0.02
+  },
+  "D": {
+    "runs_with_signal": 24,
+    "runs": 100,
+    "fraction": 0.24
+  },
+  "E": {
+    "runs_with_signal": 24,
+    "runs": 100,
+    "fraction": 0.24
+  }
+}

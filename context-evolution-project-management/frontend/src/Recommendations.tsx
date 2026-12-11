@@ -1,0 +1,44 @@
+import React, { useEffect, useRef, useState } from 'react'
+import AdaptiveRecommendations from './AdaptiveRecommendations'
+
+type Summary = {id: number; calculated_at: string; algorithm: string}
+type Outcome = {id: number; status: string; author: string; description: string; created_at: string}
+type Decision = {id: number; decision: string; author: string; comment: string; created_at: string; outcomes: Outcome[]}
+type Rec = {id: number; result_id: number; run_id: number; title: string; explanation: string; steps: string[]; current_decision: string | null; decisions: Decision[]; evidence: {period: {name: string; start_date: string; end_date: string}; tasks: {id: number; name: string; initial_due_date: string}[]}}
+const decisions: Record<string, string> = {accepted:'Прийнято', rejected:'Відхилено', clarification:'Потрібне уточнення'}
+const outcomes: Record<string, string> = {started:'Розпочато', completed:'Виконано', not_completed:'Не виконано', cancelled:'Скасовано'}
+const key = () => crypto.randomUUID()
+const fmtTime = (s: string) => new Date(s).toLocaleString('uk-UA')
+async function api<T>(url: string, method = 'GET', body?: object): Promise<T> {
+  let response: Response
+  try { response = await fetch(url, {method, headers: {'Content-Type':'application/json'}, body: body ? JSON.stringify(body) : undefined}) }
+  catch { throw new Error('Не вдалося з’єднатися із сервером.') }
+  if (!response.ok) { const data = await response.json().catch(() => null); throw new Error(typeof data?.detail === 'string' ? data.detail : 'Перевірте заповнення полів.') }
+  return response.json()
+}
+
+function Card({rec, projectId, busy, perform, onResult}: {rec: Rec; projectId: number; busy: boolean; perform: (f: () => Promise<void>) => Promise<void>; onResult: (run: number, result: number) => void}) {
+  const [decision, setDecision] = useState('accepted'), [author, setAuthor] = useState(''), [comment, setComment] = useState('')
+  const [status, setStatus] = useState('started'), [outcomeAuthor, setOutcomeAuthor] = useState(''), [description, setDescription] = useState('')
+  const decisionKey = useRef(key()), outcomeKey = useRef(key())
+  const current = rec.decisions[rec.decisions.length-1]
+  return <article className="task recommendation-card" id={`recommendation-${rec.result_id}`}><div className="eyebrow">{rec.evidence.period.name} · {rec.evidence.period.start_date} — {rec.evidence.period.end_date}</div><h3>{rec.title}</h3><p>{rec.explanation}</p><p><strong>Поточне рішення:</strong> {rec.current_decision ? decisions[rec.current_decision] : 'Не розглянуто'}</p><ul>{rec.steps.map(step => <li key={step}>{step}</li>)}</ul><button onClick={() => onResult(rec.run_id, rec.result_id)}>Перейти до результату аналізу</button>
+    <details><summary>Несвоєчасні завдання зі знімка аналізу</summary>{rec.evidence.tasks.length ? <ul>{rec.evidence.tasks.map(t => <li key={t.id}>{t.name} · початковий строк: {t.initial_due_date}</li>)}</ul> : <p>Несвоєчасних придатних завдань немає.</p>}</details>
+    <form className="compact-form" onSubmit={e => {e.preventDefault(); void perform(async () => { await api(`/api/projects/${projectId}/recommendations/${rec.id}/decisions`, 'POST', {decision, author, comment, idempotency_key: decisionKey.current}); decisionKey.current = key(); setComment('') })}}><h3>Записати рішення</h3><label>Рішення<select value={decision} onChange={e => setDecision(e.target.value)}>{Object.entries(decisions).map(([k,v]) => <option key={k} value={k}>{v}</option>)}</select></label><label>Ім’я особи, яка внесла рішення<input required maxLength={200} value={author} onChange={e => setAuthor(e.target.value)} /></label><label>Коментар<textarea required maxLength={5000} value={comment} onChange={e => setComment(e.target.value)}/></label><button disabled={busy} className="primary">Додати рішення</button></form>
+    {current?.decision === 'accepted' && <form className="compact-form" onSubmit={e => {e.preventDefault(); void perform(async () => { await api(`/api/projects/${projectId}/recommendations/${rec.id}/decisions/${current.id}/outcomes`, 'POST', {status, author: outcomeAuthor, description, idempotency_key: outcomeKey.current}); outcomeKey.current=key(); setDescription('') })}}><h3>Зафіксувати виконання</h3><label>Стан<select value={status} onChange={e => setStatus(e.target.value)}>{Object.entries(outcomes).map(([k,v]) => <option key={k} value={k}>{v}</option>)}</select></label><label>Автор<input required maxLength={200} value={outcomeAuthor} onChange={e => setOutcomeAuthor(e.target.value)}/></label><label>Фактичні дії та результат<textarea required maxLength={5000} value={description} onChange={e => setDescription(e.target.value)}/></label><button disabled={busy} className="primary">Додати запис виконання</button></form>}
+    <details open><summary>Журнал рішень ({rec.decisions.length})</summary>{rec.decisions.length ? rec.decisions.map(d => <div className="decision-entry" key={d.id}><strong>{decisions[d.decision]}</strong> · {d.author} · {fmtTime(d.created_at)}<p>{d.comment}</p>{d.outcomes.length > 0 && <ul>{d.outcomes.map(o => <li key={o.id}>{outcomes[o.status]} · {o.author} · {fmtTime(o.created_at)}: {o.description}</li>)}</ul>}</div>) : <p>Рішень ще немає.</p>}</details>
+  </article>
+}
+
+export default function Recommendations({projectId, initialRunId, focusResultId, onResult, onAdaptiveResult}: {projectId: number; initialRunId: number | null; focusResultId: number | null; onResult: (run: number, result: number) => void; onAdaptiveResult: (run: number, period: number, component: string) => void}) {
+  const [source,setSource]=useState('legacy')
+  const [runs, setRuns] = useState<Summary[]>([]), [runId, setRunId] = useState<number | null>(initialRunId), [recs, setRecs] = useState<Rec[]>([])
+  const [filter, setFilter] = useState('all'), [error, setError] = useState(''), [busy, setBusy] = useState(false)
+  const base = `/api/projects/${projectId}`
+  useEffect(() => {let active = true; api<Summary[]>(`${base}/analysis/runs`).then(r => {if (active) {setRuns(r); setRunId(initialRunId ?? r[0]?.id ?? null)}}).catch(e => {if(active) setError(e.message)}); return () => {active=false}}, [base, initialRunId])
+  useEffect(() => {let active=true; setRecs([]); if (runId) api<Rec[]>(`${base}/analysis/runs/${runId}/recommendations`).then(r => {if(active) {setRecs(r); if (focusResultId) setTimeout(() => document.getElementById(`recommendation-${focusResultId}`)?.scrollIntoView({behavior:'smooth'}), 50)}}).catch(e => {if(active) setError(e.message)}); return () => {active=false}}, [base, runId, focusResultId])
+  async function perform(f: () => Promise<void>) {setBusy(true); setError(''); try {await f(); if (runId) setRecs(await api<Rec[]>(`${base}/analysis/runs/${runId}/recommendations`))} catch (e) {setError(e instanceof Error ? e.message : 'Сталася помилка')} finally {setBusy(false)}}
+  return <div><div className="section-title"><h2>Рекомендації та рішення</h2><p>Ім’я — підпис користувача, а не підтверджена особа. Прийняття не означає виконання; виконання не доводить ефективності.</p></div><label>Джерело<select value={source} onChange={e=>setSource(e.target.value)}><option value="legacy">Попередні методи v1/v2</option><option value="adaptive">Багатовимірний метод</option></select></label>{source==='adaptive'?<AdaptiveRecommendations projectId={projectId} onResult={onAdaptiveResult}/>:<>{error && <div className="error" role="alert">{error}</div>}
+    {runs.length ? <><div className="analysis-actions"><label>Запуск аналізу<select value={runId ?? ''} onChange={e => setRunId(Number(e.target.value))}>{runs.map(r => <option key={r.id} value={r.id}>{fmtTime(r.calculated_at)} · {r.algorithm}</option>)}</select></label><button className="primary" disabled={busy || !runId} onClick={() => void perform(async () => {await api(`${base}/analysis/runs/${runId}/recommendations`, 'POST')})}>Сформувати рекомендації</button><label>Рішення<select value={filter} onChange={e => setFilter(e.target.value)}><option value="all">Усі</option><option value="none">Не розглянуто</option>{Object.entries(decisions).map(([k,v]) => <option key={k} value={k}>{v}</option>)}</select></label></div>{runId !== runs[0]?.id && <p className="meta">Історичний аналіз. Рішення цього запуску зберігаються незалежно від нових запусків.</p>}
+    {recs.filter(r => filter === 'all' || (filter === 'none' ? !r.current_decision : r.current_decision === filter)).length ? <div className="task-list">{recs.filter(r => filter === 'all' || (filter === 'none' ? !r.current_decision : r.current_decision === filter)).map(r => <Card key={r.id} rec={r} projectId={projectId} busy={busy} perform={perform} onResult={onResult}/>)}</div> : <div className="empty">Рекомендацій для вибраного запуску та фільтра немає. Для попереднього запуску натисніть «Сформувати рекомендації».</div>}</> : <div className="empty">Спочатку виконайте аналіз закритих періодів.</div>}</>}</div>
+}
